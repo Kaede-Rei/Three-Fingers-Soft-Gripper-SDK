@@ -1,4 +1,8 @@
-#include "damiao_usb2can.hpp"
+/** @file
+ * @brief 达妙串口报文收发与反馈时间戳实现
+ */
+
+#include <gripper/transport/damiao_usb2can.hpp>
 
 #include <algorithm>
 #include <array>
@@ -18,12 +22,13 @@
 #include <termios.h>
 #include <unistd.h>
 
-namespace gripper_tuner {
-using gripper::CanFrame;
-using gripper::ReceiveResult;
+namespace gripper {
 namespace {
+/** @brief 接收时间戳和发送期限共用的单调时钟 */
 using Clock = std::chrono::steady_clock;
+/** @brief 一份达妙接收报文的固定长度，单位字节 */
 constexpr std::size_t rx_packet_size = 16;
+/** @brief 尚未交付给 SDK 的完整帧数量上限 */
 constexpr std::size_t queue_limit = 1024;
 
 /**
@@ -184,25 +189,77 @@ std::uint32_t read_le32(const std::uint8_t* value) {
 void write_le32(std::uint8_t* output, std::uint32_t value) {
     for(unsigned i = 0; i < 4; ++i) output[i] = static_cast<std::uint8_t>(value >> (8 * i));
 }
-} // namespace
+/**
+ * @brief 达妙 USB2CAN 标准数据帧传输
+ * @note 独立线程接收串口字节，控制线程串行调用 send、receive 和 now_ms
+ * @note 接收时间记录首字节被宿主读取的时刻，与 now_ms 使用同一 steady_clock
+ */
+class DamiaoUsb2CanTransport final : public gripper::CanTransport {
+public:
+    /**
+     * @brief 独占打开串口并启动达妙协议接收线程
+     * @param[in] serial_port Linux 串口完整路径，例如 /dev/ttyACM0
+     * @param[in] baudrate UART 波特率，单位 bit/s
+     * @throws std::runtime_error 波特率不支持或串口无法打开、独占或配置
+     * @throws std::system_error 接收线程无法创建
+     * @note 串口使用 raw 8N1、无软硬件流控，打开时清空收发缓存，不设置适配器 CAN 侧速率
+     */
+    explicit DamiaoUsb2CanTransport(const std::string& serial_port,
+        std::uint32_t baudrate);
+    /** @brief 停止并 join 接收线程，然后解除串口独占并关闭描述符 */
+    ~DamiaoUsb2CanTransport() override;
+    /** @brief 禁止复制串口所有权、接收线程和缓存 */
+    DamiaoUsb2CanTransport(const DamiaoUsb2CanTransport&) = delete;
+    /** @brief 禁止通过复制赋值共享串口和接收状态 */
+    DamiaoUsb2CanTransport& operator=(const DamiaoUsb2CanTransport&) = delete;
 
+    /**
+     * @brief 将标准 CAN 数据帧编码为 30 字节达妙报文并直接写入串口
+     * @param[in] frame 标准 ID 不大于 0x7ff、DLC 不大于 8 的 CAN 帧
+     * @return 完整写入 30 字节返回 true，参数无效、传输失败或超时返回 false
+     * @note 无延迟发送队列，部分写入的等待期限为 100 ms，发送成功表示宿主串口写入完成
+     */
+    bool send(const gripper::CanFrame& frame) override;
+    /**
+     * @brief 非阻塞取出下一帧已解析数据，保留入队前的宿主接收时间
+     * @param[out] frame 返回 frame 时写入帧，empty 或 error 时保持原内容
+     * @return frame 表示成功出队，empty 表示暂时无帧，error 表示传输已失败
+     * @note 断连、接收异常或 1024 帧队列溢出后持续返回 error，需重新构造传输
+     */
+    gripper::ReceiveResult receive(gripper::CanFrame& frame) override;
+    /**
+     * @brief 读取接收时间戳所使用的单调时钟
+     * @return 单位为 ms 的 32 位时刻，按 2³² 自然回绕
+     */
+    std::uint32_t now_ms() const override;
+
+private:
+    /** @brief 串口和后台接收线程持有的状态 */
+    struct Impl;
+    std::unique_ptr<Impl> impl_; ///< 串口和接收缓冲的独占状态
+};
+
+/** @brief 管理串口所有权、报文分片和跨线程反馈队列 */
 struct DamiaoUsb2CanTransport::Impl {
+    /** @brief 附有宿主读取时间的单个串口字节 */
     struct Byte {
-        std::uint8_t value;
-        std::uint32_t received_ms;
+        std::uint8_t value; ///< 串口字节值
+        std::uint32_t received_ms; ///< 读取该字节的单调毫秒时刻
     };
-    int fd = -1;
-    std::atomic<bool> stopping{false}, failed{false};
-    std::thread reader;
-    std::mutex queue_mutex;
-    std::deque<CanFrame> frames;
-    std::deque<Byte> pending;
+    int fd = -1; ///< 独占打开的串口描述符
+    std::atomic<bool> stopping{false}; ///< 通知接收线程退出
+    std::atomic<bool> failed{false}; ///< 传输失败后保持置位
+    std::thread reader; ///< 读取并解析串口反馈的后台线程
+    std::mutex queue_mutex; ///< 保护完整帧队列
+    std::deque<CanFrame> frames; ///< 按接收顺序等待控制线程取出的完整帧
+    std::deque<Byte> pending; ///< 由接收线程持有的原始报文分片
 
     /**
      * @brief 独占打开串口并创建协议接收线程
      * @param[in] path 串口设备完整路径
      * @param[in] baudrate UART 波特率，单位 bit/s
-     * @throws std::runtime_error 串口初始化或接收线程创建失败
+     * @throws std::runtime_error 串口初始化失败
+     * @throws std::system_error 接收线程无法创建
      */
     Impl(const std::string& path, std::uint32_t baudrate) : fd(open_serial(path, baudrate)) {
         try { reader = std::thread(/** @brief 在后台持续读取并解析达妙反馈 */[this] { read_loop(); }); }
@@ -337,4 +394,12 @@ std::uint32_t DamiaoUsb2CanTransport::now_ms() const {
     return clock_ms();
 }
 
-} // namespace gripper_tuner
+} // namespace
+
+/** @brief 创建并返回达妙串口传输实例 */
+std::unique_ptr<CanTransport> open_damiao_usb2can(
+    const std::string& serial_port, std::uint32_t uart_baud) {
+    return std::make_unique<DamiaoUsb2CanTransport>(serial_port, uart_baud);
+}
+
+} // namespace gripper

@@ -1,3 +1,7 @@
+/** @file
+ * @brief 夹爪调参终端的菜单和编辑状态
+ */
+
 #pragma once
 
 #include <algorithm>
@@ -7,24 +11,38 @@
 #include <utility>
 #include <vector>
 
-// Included after the terminal's shared state, configuration and file helpers
+/**
+ * @brief 调参流程页、参数编辑和界面命令的交互入口
+ * @note 在共享状态、配置和会话文件类型声明之后包含
+ */
 class MenuUi {
+    /** @brief 菜单中的一个可编辑字段及其输入约束 */
     struct Field {
-        std::string label, value, key;
-        double min = 0, max = 0;
-        bool integer = false, text = false, tuning = false;
-        bool direction = false, sample = false;
+        std::string label; ///< 操作者看到的字段名称
+        std::string value; ///< 当前输入或默认值的文本
+        std::string key; ///< 配置命令使用的字段键
+        double min = 0; ///< 数值输入的下界
+        double max = 0; ///< 数值输入的上界
+        bool integer = false; ///< 是否要求整数输入
+        bool text = false; ///< 是否接受文本输入
+        bool tuning = false; ///< 是否属于调参工具配置
+        bool direction = false; ///< 是否将方向选择映射到电机坐标
+        bool sample = false; ///< 是否将采样编号映射为采样类型
     };
-    int page_ = 0;
-    int read_view_ = 0;
-    bool pid_page_ = false, target_initialized_ = false;
-    double target_rad_ = 35;
-    std::string port_, source_, title_, note_;
-    int baud_ = 921600;
-    std::vector<Field> fields_;
-    std::size_t field_ = 0;
-    std::vector<Port> port_choices_;
-    std::function<void(const std::vector<std::string> &)> completed_;
+    int page_ = 0; ///< 当前调参流程页
+    int read_view_ = 0; ///< SDK 接口验证页当前的读取视图
+    bool pid_page_ = false; ///< 速度工具页是否显示 PID 子页
+    bool target_initialized_ = false; ///< 位置试验目标是否已经初始化
+    double target_rad_ = 35; ///< 当前手动位置试验的目标开度，rad
+    std::string port_; ///< 默认显示的串口路径
+    std::string source_; ///< 初始配置的加载来源
+    std::string title_; ///< 当前字段编辑组的标题
+    std::string note_; ///< 当前字段编辑组的操作说明
+    int baud_ = 921600; ///< 当前 USB 串口波特率，bit/s
+    std::vector<Field> fields_; ///< 当前编辑中的字段列表
+    std::size_t field_ = 0; ///< 当前编辑字段的索引
+    std::vector<Port> port_choices_; ///< 最近枚举所得的串口候选项
+    std::function<void(const std::vector<std::string> &)> completed_; ///< 字段组确认后接收值列表的回调
 
     /**
      * @brief 将菜单命令加入控制线程队列
@@ -52,11 +70,8 @@ class MenuUi {
      * @throws std::runtime_error 输入格式或编号范围无效
      */
     static std::size_t menu_choice(const std::string &text, std::size_t count) {
-        if (text.empty() || !std::all_of(text.begin(), text.end(), /**
-             * @brief 判断菜单编号中的字符是否为十进制数字
-             * c：按无符号字符解释的输入字节
-             * 返回：字符为十进制数字时返回非零值
-             */
+        // 按无符号字节检查菜单编号中的十进制数字
+        if (text.empty() || !std::all_of(text.begin(), text.end(),
             [](unsigned char c) { return std::isdigit(c); }))
             throw std::runtime_error("请输入本页显示的数字或动作字母");
         const auto n = input_number(text);
@@ -687,6 +702,7 @@ public:
                  * value：待读取的布尔标志
                  * 返回：true 对应是，false 对应否
                  */
+                /** @brief 将布尔状态显示为中文是或否 */
                 const auto yes = [](bool value) { return value ? "是" : "否"; };
                 lines.push_back("get_state / get_position / get_feedback（只读快照）");
                 lines.push_back(std::string("模式 ") + gripper::to_string(snap.state.mode) + " | 回零阶段 " + gripper::to_string(snap.state.home_phase));

@@ -1,3 +1,7 @@
+/** @file
+ * @brief 夹爪服务的公共类型、状态与控制接口
+ */
+
 #ifndef _gripper_h_
 #define _gripper_h_
 
@@ -9,43 +13,48 @@ extern "C" {
 
 // ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
 
+/** @brief 夹爪接口的受理结果和运行故障 */
 typedef enum {
-    GRIPPER_OK,
-    GRIPPER_INVALID_ARGUMENT,
-    GRIPPER_NOT_READY,
-    GRIPPER_BUSY,
-    GRIPPER_OUT_OF_RANGE,
-    GRIPPER_HOME_TIMEOUT,
-    GRIPPER_FEEDBACK_TIMEOUT,
-    GRIPPER_PORT_ERROR,
-    GRIPPER_CANCELLED,
+    GRIPPER_OK, /**< 调用成功 */
+    GRIPPER_INVALID_ARGUMENT, /**< 参数不满足接口约束 */
+    GRIPPER_NOT_READY, /**< 配置、零位或反馈尚未就绪 */
+    GRIPPER_BUSY, /**< 当前模式无法接受操作 */
+    GRIPPER_OUT_OF_RANGE, /**< 目标超出允许范围 */
+    GRIPPER_HOME_TIMEOUT, /**< 回零过程超时 */
+    GRIPPER_FEEDBACK_TIMEOUT, /**< 电机反馈超时 */
+    GRIPPER_PORT_ERROR, /**< CAN 收发端口失败 */
+    GRIPPER_CANCELLED, /**< 已接受的回零请求被取消 */
 } GripperStatus;
 
+/** @brief 夹爪当前的控制模式 */
 typedef enum {
-    GRIPPER_MODE_IDLE,
-    GRIPPER_MODE_VELOCITY,
-    GRIPPER_MODE_HOMING,
-    GRIPPER_MODE_POSITION,
-    GRIPPER_MODE_FAULT,
+    GRIPPER_MODE_IDLE, /**< 等待运动请求 */
+    GRIPPER_MODE_VELOCITY, /**< 运行速度控制 */
+    GRIPPER_MODE_HOMING, /**< 执行回零 */
+    GRIPPER_MODE_POSITION, /**< 跟踪开度目标 */
+    GRIPPER_MODE_FAULT, /**< 处于故障状态 */
 } GripperMode;
 
+/** @brief 状态快照对调用方报告的回零阶段 */
 typedef enum {
-    GRIPPER_HOME_PHASE_NONE,
-    GRIPPER_HOME_PHASE_WAITING_FEEDBACK,
-    GRIPPER_HOME_PHASE_SEEKING,
-    GRIPPER_HOME_PHASE_CONFIRMING,
-    GRIPPER_HOME_PHASE_BACKOFF,
+    GRIPPER_HOME_PHASE_NONE, /**< 当前未执行回零 */
+    GRIPPER_HOME_PHASE_WAITING_FEEDBACK, /**< 等待有效反馈 */
+    GRIPPER_HOME_PHASE_SEEKING, /**< 寻找闭合机械零点 */
+    GRIPPER_HOME_PHASE_CONFIRMING, /**< 连续确认碰停条件 */
+    GRIPPER_HOME_PHASE_BACKOFF, /**< 从机械零点退开 */
 } GripperHomePhase;
 
+/** @brief 夹爪服务维护的内部回零状态 */
 typedef enum {
-    GRIPPER_UNHOMED,
-    GRIPPER_HOME_START,
-    GRIPPER_HOME_WAIT_FEEDBACK,
-    GRIPPER_HOME_SEEK,
-    GRIPPER_HOME_BACKOFF,
-    GRIPPER_READY,
+    GRIPPER_UNHOMED, /**< 尚未建立机械零点 */
+    GRIPPER_HOME_START, /**< 准备卸流并启动回零计时 */
+    GRIPPER_HOME_WAIT_FEEDBACK, /**< 等待可用反馈 */
+    GRIPPER_HOME_SEEK, /**< 寻找并确认机械零点 */
+    GRIPPER_HOME_BACKOFF, /**< 从零点退开至目标开度 */
+    GRIPPER_READY, /**< 已完成本次回零 */
 } GripperState;
 
+/** @brief 夹爪开度、位置环和回零过程的参数 */
 typedef struct {
     int opening_direction;         /**< 电机坐标朝张开为 +1 或 -1，0 表示待确认 */
     float min_position_rad;        /**< 允许下发的最小开度，rad */
@@ -65,30 +74,33 @@ typedef struct {
     float backoff_speed_rad_s;     /**< 退开速度幅值，rad/s */
 } GripperConfig;
 
+/** @brief 减速箱输出轴位置及回零后开度的按值快照 */
 typedef struct {
     float motor_position_rad;      /**< 自本次首帧开始积分的输出轴位置 */
     float opening_rad;             /**< 回零后开度；opening_valid 为 true 时有效 */
-    bool motor_valid;
-    bool opening_valid;
+    bool motor_valid; /**< 输出轴位置有可用反馈 */
+    bool opening_valid; /**< 已回零且反馈有效时开度可用 */
 } GripperPositionInfo;
 
+/** @brief 速度、电流、接收时间和有效性的按值快照 */
 typedef struct {
-    float velocity_rad_s;
+    float velocity_rad_s; /**< 原始电机坐标下的输出轴速度，rad/s */
     int16_t current_raw;           /**< 转矩电流反馈原始值，不是 N.m */
-    uint32_t received_ms;
-    uint32_t age_ms;
-    bool valid;
+    uint32_t received_ms; /**< 最近一次接收的单调时刻，ms */
+    uint32_t age_ms; /**< 读取快照时的帧龄，ms */
+    bool valid; /**< 反馈存在且帧龄低于有效期 */
 } GripperFeedback;
 
+/** @brief 模式、回零进度、运动目标和故障的按值快照 */
 typedef struct {
-    GripperMode mode;
-    GripperHomePhase home_phase;
-    bool homed;
-    bool feedback_valid;
-    bool at_target;
-    GripperStatus last_error;
-    float target_position_rad;
-    float target_motor_velocity_rad_s;
+    GripperMode mode; /**< 当前控制模式 */
+    GripperHomePhase home_phase; /**< 对外报告的回零阶段 */
+    bool homed; /**< 本次机械零位是否建立 */
+    bool feedback_valid; /**< 最近反馈是否处于有效期 */
+    bool at_target; /**< 位置模式下是否达到目标容差 */
+    GripperStatus last_error; /**< 最近记录的控制故障 */
+    float target_position_rad; /**< 位置模式的开度目标，rad */
+    float target_motor_velocity_rad_s; /**< 速度模式的有符号输出轴目标，rad/s */
 } GripperStateInfo;
 
 /**
@@ -101,27 +113,27 @@ typedef void (*GripperHomeDone)(GripperStatus result, void *context);
 
 /** @brief 调用方提供存储，运行状态由服务维护 */
 typedef struct {
-    GripperConfig config;
-    VelocityMotorInterface motor;
-    GripperState state;
-    GripperMode mode;
-    bool homed;
-    GripperStatus last_error;
-    VelocityMotorFeedback feedback;
-    bool has_feedback;
-    bool has_tick;
-    uint32_t last_tick_ms;
-    uint32_t home_started_ms;
-    uint32_t seek_started_ms;
-    bool feedback_interrupted;
-    bool confirming;
-    uint32_t confirm_started_ms;
-    bool stop_detected;
-    float zero_position_rad;
-    float target_position_rad;
-    float target_motor_velocity_rad_s;
-    GripperHomeDone home_done;
-    void *home_context;
+    GripperConfig config; /**< 当前运动参数副本 */
+    VelocityMotorInterface motor; /**< 绑定的速度控制与卸流接口 */
+    GripperState state; /**< 内部回零状态 */
+    GripperMode mode; /**< 当前控制模式 */
+    bool homed; /**< 是否有本次运行的有效零位 */
+    GripperStatus last_error; /**< 最近记录的控制故障 */
+    VelocityMotorFeedback feedback; /**< 最近一次电机反馈 */
+    bool has_feedback; /**< 是否已收到反馈 */
+    bool has_tick; /**< 是否存在上一次控制时刻 */
+    uint32_t last_tick_ms; /**< 上一次控制周期的单调时刻，ms */
+    uint32_t home_started_ms; /**< 回零计时起点，ms */
+    uint32_t seek_started_ms; /**< 进入找零阶段的单调时刻，ms */
+    bool feedback_interrupted; /**< 反馈交付过程中发现超时断档 */
+    bool confirming; /**< 碰停条件正在连续确认 */
+    uint32_t confirm_started_ms; /**< 本次连续碰停确认的开始时刻，ms */
+    bool stop_detected; /**< 已确认碰停条件并记录机械零点 */
+    float zero_position_rad; /**< 机械零位在原始电机坐标中的输出轴位置，rad */
+    float target_position_rad; /**< 当前请求的开度目标，rad */
+    float target_motor_velocity_rad_s; /**< 当前请求的原始坐标速度目标，rad/s */
+    GripperHomeDone home_done; /**< 待交付的回零完成回调 */
+    void *home_context; /**< 随回零结果原样传给回调的上下文 */
 } Gripper;
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //

@@ -1,5 +1,9 @@
+/** @file
+ * @brief 夹爪调参终端、控制线程和会话记录
+ */
+
 #include <gripper/gripper.hpp>
-#include "transport/damiao_usb2can.hpp"
+#include <gripper/transport/damiao_usb2can.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -14,6 +18,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -25,9 +30,13 @@
 #include <termios.h>
 #include <unistd.h>
 
+/** @brief 调参会话与串口枚举使用的文件系统命名空间别名 */
 namespace fs = std::filesystem;
+/** @brief 控制节拍和会话时间使用的单调时钟 */
 using Clock = std::chrono::steady_clock;
+/** @brief 调参终端所编辑和应用的 SDK 配置类型 */
 using Config = gripper::Config;
+/** @brief 退出信号处理函数写入的中断标记 */
 volatile std::sig_atomic_t interrupted = 0;
 /**
  * @brief 接收退出信号并设置中断标记
@@ -88,6 +97,12 @@ template<class T> void assign_number(T &out, double value) {
     out = static_cast<T>(value);
 }
 /**
+ * @def READ_CONFIG_FIELD(name)
+ * @brief 将匹配的配置键解析为相应 SDK 数值字段
+ * @param name 用作配置键和目标成员的字段名
+ */
+
+/**
  * @brief 按字段名解析并更新一项 SDK 配置
  * @param[in,out] c 待更新配置，字段单位沿用 gripper::Config
  * @param[in] key 配置字段名，closing_direction 会转换为相反的张开方向
@@ -102,17 +117,23 @@ void set_config(Config &c, const std::string &key, const std::string &text) {
         c.opening_direction = -static_cast<int>(value); return;
     }
     if (key == "can_id") { if (value != 1) throw std::runtime_error("本次固定物理 CAN ID 1"); return; }
-#define FIELD(name) if (key == #name) { assign_number(c.name, value); return; }
-    FIELD(current_limit_a) FIELD(speed_kp) FIELD(speed_ki) FIELD(speed_kd)
-    FIELD(opening_direction) FIELD(min_position_rad) FIELD(max_position_rad)
-    FIELD(closed_position_rad) FIELD(open_position_rad)
-    FIELD(position_kp) FIELD(position_tolerance_rad) FIELD(position_speed_rad_s)
-    FIELD(home_speed_rad_s) FIELD(stall_speed_rad_s) FIELD(home_current_raw)
-    FIELD(home_confirm_ms) FIELD(home_timeout_ms) FIELD(feedback_timeout_ms)
-    FIELD(backoff_position_rad) FIELD(backoff_speed_rad_s)
-#undef FIELD
+#define READ_CONFIG_FIELD(name) if (key == #name) { assign_number(c.name, value); return; }
+    READ_CONFIG_FIELD(current_limit_a) READ_CONFIG_FIELD(speed_kp) READ_CONFIG_FIELD(speed_ki) READ_CONFIG_FIELD(speed_kd)
+    READ_CONFIG_FIELD(opening_direction) READ_CONFIG_FIELD(min_position_rad) READ_CONFIG_FIELD(max_position_rad)
+    READ_CONFIG_FIELD(closed_position_rad) READ_CONFIG_FIELD(open_position_rad)
+    READ_CONFIG_FIELD(position_kp) READ_CONFIG_FIELD(position_tolerance_rad) READ_CONFIG_FIELD(position_speed_rad_s)
+    READ_CONFIG_FIELD(home_speed_rad_s) READ_CONFIG_FIELD(stall_speed_rad_s) READ_CONFIG_FIELD(home_current_raw)
+    READ_CONFIG_FIELD(home_confirm_ms) READ_CONFIG_FIELD(home_timeout_ms) READ_CONFIG_FIELD(feedback_timeout_ms)
+    READ_CONFIG_FIELD(backoff_position_rad) READ_CONFIG_FIELD(backoff_speed_rad_s)
+#undef READ_CONFIG_FIELD
     throw std::runtime_error("未知参数: " + key);
 }
+/**
+ * @def WRITE_CONFIG_FIELD(name)
+ * @brief 将一个 SDK 数值字段写入配置流
+ * @param name 用作配置键和数据来源的字段名
+ */
+
 /**
  * @brief 将完整 SDK 配置写为逐行键值文本
  * @param[in,out] out 调用方持有的输出流
@@ -123,14 +144,14 @@ void set_config(Config &c, const std::string &key, const std::string &text) {
 void write_config(std::ostream &out, const Config &c, const std::string &prefix) {
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
     out << prefix << "model=m2006_c610\n";
-#define FIELD(name) out << prefix << #name << '=' << +c.name << '\n';
-    FIELD(can_id) FIELD(current_limit_a) FIELD(speed_kp) FIELD(speed_ki) FIELD(speed_kd)
-    FIELD(opening_direction) FIELD(min_position_rad) FIELD(max_position_rad)
-    FIELD(closed_position_rad) FIELD(open_position_rad) FIELD(position_kp)
-    FIELD(position_tolerance_rad) FIELD(position_speed_rad_s) FIELD(home_speed_rad_s)
-    FIELD(stall_speed_rad_s) FIELD(home_current_raw) FIELD(home_confirm_ms)
-    FIELD(home_timeout_ms) FIELD(feedback_timeout_ms) FIELD(backoff_position_rad) FIELD(backoff_speed_rad_s)
-#undef FIELD
+#define WRITE_CONFIG_FIELD(name) out << prefix << #name << '=' << +c.name << '\n';
+    WRITE_CONFIG_FIELD(can_id) WRITE_CONFIG_FIELD(current_limit_a) WRITE_CONFIG_FIELD(speed_kp) WRITE_CONFIG_FIELD(speed_ki) WRITE_CONFIG_FIELD(speed_kd)
+    WRITE_CONFIG_FIELD(opening_direction) WRITE_CONFIG_FIELD(min_position_rad) WRITE_CONFIG_FIELD(max_position_rad)
+    WRITE_CONFIG_FIELD(closed_position_rad) WRITE_CONFIG_FIELD(open_position_rad) WRITE_CONFIG_FIELD(position_kp)
+    WRITE_CONFIG_FIELD(position_tolerance_rad) WRITE_CONFIG_FIELD(position_speed_rad_s) WRITE_CONFIG_FIELD(home_speed_rad_s)
+    WRITE_CONFIG_FIELD(stall_speed_rad_s) WRITE_CONFIG_FIELD(home_current_raw) WRITE_CONFIG_FIELD(home_confirm_ms)
+    WRITE_CONFIG_FIELD(home_timeout_ms) WRITE_CONFIG_FIELD(feedback_timeout_ms) WRITE_CONFIG_FIELD(backoff_position_rad) WRITE_CONFIG_FIELD(backoff_speed_rad_s)
+#undef WRITE_CONFIG_FIELD
 }
 /**
  * @brief 将数值格式化为六位有效数字的菜单文本
@@ -191,6 +212,13 @@ std::string config_issue(const Config &c,bool require_home=false){
     return "";
 }
 /**
+ * @def CHECK(key, label)
+ * @brief 回零相关字段有待用修改时返回对应标签
+ * @param key 要比较的 SDK 配置成员
+ * @param label 检测到差异时返回的中文字段名
+ */
+
+/**
  * @brief 找出尚未应用的首项回零相关参数
  * @param[in] a 当前已用配置
  * @param[in] d 当前待用配置
@@ -205,9 +233,12 @@ std::string home_pending(const Config &a,const Config &d){
 #undef CHECK
     return "";
 }
+/** @brief 速度试验、位置步进与采样的工具参数 */
 struct TuningSettings {
-    double speed_rad_s=0.1, duration_s=2, step_rad=0.01;
-    std::string sample_type="free";
+    double speed_rad_s=0.1; ///< 速度试验的目标幅值，rad/s
+    double duration_s=2; ///< 速度试验持续时间，s
+    double step_rad=0.01; ///< 手动位置调整的步长，rad
+    std::string sample_type="free"; ///< 当前选择的空转或碰停采样类型
 };
 /**
  * @brief 检查速度试验、持续时间、位置步长和采样类型
@@ -249,7 +280,12 @@ void write_tuning(std::ostream &out,const TuningSettings &t,const std::string &p
        <<prefix<<"duration_s="<<t.duration_s<<'\n'<<prefix<<"step_rad="<<t.step_rad<<'\n'
        <<prefix<<"sample_type="<<t.sample_type<<'\n';
 }
-struct Profile {Config config;TuningSettings tuning;std::string source;};
+/** @brief 配置文件加载的 SDK 参数、工具参数与来源 */
+struct Profile {
+    Config config; ///< 从文件读入的 SDK 参数
+    TuningSettings tuning; ///< 从文件读入的调参工具参数
+    std::string source; ///< 配置文件的来源路径
+};
 /**
  * @brief 从配置文件读取 SDK 草稿、工具整定参数与来源路径
  * @param[in] path 配置文件路径
@@ -283,7 +319,11 @@ Profile load_profile(const fs::path &path) {
     return profile;
 }
 
-struct Port { std::string path, target; };
+/** @brief 供操作者选择的串口入口及其实际设备路径 */
+struct Port {
+    std::string path; ///< 提供给用户打开的设备路径
+    std::string target; ///< 路径指向的实际串口设备
+};
 /**
  * @brief 枚举 by-id、ttyACM 与 ttyUSB 串口入口并按路径排序
  * @return 可枚举到的入口路径与符号链接解析结果
@@ -338,11 +378,14 @@ std::string select_port() {
     return ports[static_cast<std::size_t>(n) - 1].path;
 }
 
+/** @brief 本次采样段内的电流幅值统计 */
 struct Segment {
-    std::string label = "off";
-    std::uint64_t count = 0;
-    double sum = 0, sum_sq = 0;
-    int min = 0, max = 0;
+    std::string label = "off"; ///< 当前采样段名称
+    std::uint64_t count = 0; ///< 累计反馈样本数
+    double sum = 0; ///< 电流幅值的累计和
+    double sum_sq = 0; ///< 电流幅值平方的累计和，用于计算 RMS
+    int min = 0; ///< 已采样的最小电流幅值
+    int max = 0; ///< 已采样的最大电流幅值
     /**
      * @brief 累计一份转矩电流反馈的绝对值统计
      * @param[in] raw 电调反馈的有符号原始电流值，单位 raw
@@ -365,26 +408,44 @@ struct Segment {
         return s.str();
     }
 };
+/** @brief 控制线程发布给界面与会话的状态副本 */
 struct Snapshot {
-    Config applied, draft;
-    gripper::StateInfo state;
-    gripper::PositionInfo position;
-    gripper::Feedback feedback;
-    std::string segment;
-    bool connected = false;
-    std::string apply_error;
-    std::uint64_t apply_receipt = 0;
-    TuningSettings tuning_applied,tuning_draft;
-    std::string port,config_source,startup_config;
-    int baud=921600;
-    std::map<std::string,std::string> api,samples;
+    Config applied; ///< 控制器正在使用的参数
+    Config draft; ///< 已编辑待应用的参数
+    gripper::StateInfo state; ///< 当前夹爪状态和运行目标
+    gripper::PositionInfo position; ///< 当前输出轴位置和夹爪开度
+    gripper::Feedback feedback; ///< 当前速度、电流及反馈有效性
+    std::string segment; ///< 当前采样段名称
+    bool connected = false; ///< 串口是否已打开
+    std::string apply_error; ///< 最近一次应用参数的错误说明
+    std::uint64_t apply_receipt = 0; ///< 应用参数的累计回执编号
+    TuningSettings tuning_applied; ///< 生效的调参工具参数
+    TuningSettings tuning_draft; ///< 待应用的调参工具参数
+    std::string port; ///< 当前串口路径
+    std::string config_source; ///< 草稿配置的加载来源
+    std::string startup_config; ///< 启动配置的写入路径
+    int baud=921600; ///< USB 串口波特率，bit/s
+    std::map<std::string,std::string> api; ///< 各个 SDK 操作的最近结果
+    std::map<std::string,std::string> samples; ///< 各已结束采样段的统计摘要
+    /** @brief 本次位置动作的目标、阶段和测量结果 */
     struct Trial {
-        bool active=false,finished=false;
-        double target_rad=0,peak_rad_s=0,elapsed_s=0,average_rad_s=0,error_rad=0;
-        std::string phase="未开始";
-    } trial;
-    bool promote=false;
+        bool active=false; ///< 位置动作是否正在测量
+        bool finished=false; ///< 测量是否已结束并保留结果
+        double target_rad=0; ///< 位置试验的目标开度，rad
+        double peak_rad_s=0; ///< 试验期间的最高速度幅值，rad/s
+        double elapsed_s=0; ///< 试验已耗时，s
+        double average_rad_s=0; ///< 开度净变化的幅值除以耗时，rad/s
+        double error_rad=0; ///< 目标开度减实际开度，rad
+        std::string phase="未开始"; ///< 显示给操作者的试验阶段
+    } trial; ///< 当前或最近一次位置试验的快照
+    bool promote=false; ///< 本快照是否要求写入启动配置
 };
+/**
+ * @def COPY(key)
+ * @brief 将当前页面的一个待用字段合并到结果副本
+ * @param key 待合并的 SDK 配置成员
+ */
+
 /**
  * @brief 将指定页面的 SDK 草稿字段合并到已用配置副本
  * @param[in] result 当前已用配置的副本
@@ -438,17 +499,32 @@ bool page_pending(const Snapshot &s,const std::string &page){
     write_tuning(proposed,page_tuning(s.tuning_applied,s.tuning_draft,page),"tuning.");
     return applied.str()!=proposed.str();
 }
-struct Command { std::string line; bool has_config = false; Config config; TuningSettings tuning{}; std::string source{}; };
-struct Record { char kind; std::string line; };
+/** @brief 控制线程待执行的文本指令与可选配置 */
+struct Command {
+    std::string line; ///< 输入指令原文
+    bool has_config = false; ///< 是否随指令携带已解析的配置
+    Config config; ///< 随指令载入的 SDK 参数
+    TuningSettings tuning{}; ///< 随指令载入的工具参数
+    std::string source{}; ///< 随指令载入的配置来源
+};
+/** @brief 待写入会话的一条遥测、帧或事件记录 */
+struct Record {
+    char kind; ///< 记录类型，T 为遥测，F 为帧，E 为事件
+    std::string line; ///< 待写入对应 CSV 的记录正文
+};
+/** @brief 界面线程与控制线程共享的状态、命令和日志队列 */
 struct Shared {
-    std::mutex mutex;
-    std::deque<Command> commands;
-    std::deque<Record> records;
-    std::deque<Snapshot> saves;
-    Snapshot snapshot;
-    std::atomic<bool> stop{false}, quit{false}, done{false};
-    std::atomic<int> exit_code{0};
-    std::atomic<bool> save_requested{false},promote_requested{false};
+    std::mutex mutex; ///< 保护共享队列和界面快照
+    std::deque<Command> commands; ///< 待控制线程处理的命令
+    std::deque<Record> records; ///< 待主线程写出的日志记录
+    std::deque<Snapshot> saves; ///< 待主线程保存的会话快照
+    Snapshot snapshot; ///< 已发布给界面的最新快照
+    std::atomic<bool> stop{false}; ///< 界面请求撤销动作并卸流
+    std::atomic<bool> quit{false}; ///< 界面请求退出控制线程
+    std::atomic<bool> done{false}; ///< 控制线程已经结束
+    std::atomic<int> exit_code{0}; ///< 控制线程记录的进程退出状态
+    std::atomic<bool> save_requested{false}; ///< 请求保存当前会话
+    std::atomic<bool> promote_requested{false}; ///< 请求更新启动配置
     /**
      * @brief 在线程锁内追加一条待写日志
      * @param[in] kind T 为遥测，F 为 CAN 帧，E 为事件
@@ -473,10 +549,11 @@ struct Shared {
     Snapshot get() { std::lock_guard<std::mutex> l(mutex); return snapshot; }
 };
 
-class DamiaoTransport final : public gripper::CanTransport {
-    gripper_tuner::DamiaoUsb2CanTransport transport_;
-    Shared &shared_;
-    std::string &segment_;
+/** @brief 记录底层 CAN 传输的收发帧并保留原始反馈时间戳 */
+class LoggedCanTransport final : public gripper::CanTransport {
+    std::unique_ptr<gripper::CanTransport> transport_; ///< 被包装的 SDK 传输
+    Shared &shared_; ///< 用于写帧日志的共享队列
+    std::string &segment_; ///< 每条帧日志引用的当前采样段
     /**
      * @brief 将一帧收发结果编码为日志记录并入队
      * @param[in] direction RX 或 TX
@@ -493,23 +570,22 @@ class DamiaoTransport final : public gripper::CanTransport {
     }
 public:
     /**
-     * @brief 打开达妙串口传输并关联会话日志上下文
-     * @param[in] port 串口设备路径
-     * @param[in] baud UART 波特率，单位 bit/s
+     * @brief 接管底层传输并关联会话日志上下文
+     * @param[in] transport 已打开的 CAN 传输对象
      * @param[in,out] shared 收发记录的共享队列
      * @param[in] segment 当前采样段名称的借用引用
      * @note 实例由控制线程持有，shared 和 segment 必须覆盖实例的有效期
-     * @throws std::exception 底层串口或接收线程无法初始化
      */
-    DamiaoTransport(const std::string &port, int baud, Shared &shared, std::string &segment)
-        : transport_(port, static_cast<std::uint32_t>(baud)), shared_(shared), segment_(segment) {}
+    LoggedCanTransport(std::unique_ptr<gripper::CanTransport> transport, Shared &shared,
+                       std::string &segment)
+        : transport_(std::move(transport)), shared_(shared), segment_(segment) {}
     /**
      * @brief 发送标准 CAN 帧并记录发送结果
      * @param[in] f 调用期间借用的待发帧
      * @return 本地串口完整写入协议帧时返回 true
      */
     bool send(const gripper::CanFrame &f) override {
-        const bool result = transport_.send(f);
+        const bool result = transport_->send(f);
         frame_log("TX", f, result); return result;
     }
     /**
@@ -518,7 +594,7 @@ public:
      * @return 帧、暂时无帧或传输错误
      */
     gripper::ReceiveResult receive(gripper::CanFrame &f) override {
-        const auto result = transport_.receive(f);
+        const auto result = transport_->receive(f);
         if (result == gripper::ReceiveResult::frame) frame_log("RX", f, true);
         return result;
     }
@@ -526,7 +602,7 @@ public:
      * @brief 读取底层传输使用的单调毫秒时钟
      * @return 与 received_ms 相同时间基准的 uint32_t 计数
      */
-    std::uint32_t now_ms() const override { return transport_.now_ms(); }
+    std::uint32_t now_ms() const override { return transport_->now_ms(); }
 };
 
 /**
@@ -553,6 +629,20 @@ bool is_motion(const Command &command) {
     return op=="velocity"||op=="v"||op=="home"||op=="goto"||op=="pos"||op=="+"||op=="-"||op=="open"||op=="close"||op=="half_open";
 }
 /**
+ * @brief 用 SDK 打开达妙串口并接上当前会话的帧日志
+ * @param[in] port Linux 串口路径
+ * @param[in] baud UART 波特率，单位 bit/s
+ * @param[in,out] shared 会话的日志队列
+ * @param[in,out] segment 当前采样段，在包装传输释放前保持有效
+ * @return 日志包装后的 CAN 传输
+ */
+std::unique_ptr<gripper::CanTransport> open_transport(
+    const std::string &port, int baud, Shared &shared, std::string &segment) {
+    return std::make_unique<LoggedCanTransport>(
+        gripper::open_damiao_usb2can(port, static_cast<std::uint32_t>(baud)), shared, segment);
+}
+
+/**
  * @brief 在独立控制线程中驱动 SDK、处理命令并发布整定快照
  * @param[in,out] s 与主线程共享的命令、日志、保存请求和快照队列
  * @param[in] port 初始串口路径，重连命令可更新本线程持有的路径
@@ -567,7 +657,7 @@ void control_worker(Shared &s,std::string port,int baud,Profile initial,fs::path
     Segment stats;
     try {
         std::map<std::string,std::string> api{{"init","ok"}},samples;
-        auto sdk=std::make_unique<gripper::Gripper>(std::make_unique<DamiaoTransport>(port,baud,s,segment),Config{});
+        auto sdk=std::make_unique<gripper::Gripper>(open_transport(port, baud, s, segment),Config{});
         Config draft=initial.config;
         TuningSettings applied_tuning,draft_tuning=initial.tuning;
         std::string source=initial.source.empty()?"SDK 默认配置":initial.source;
@@ -765,7 +855,7 @@ void control_worker(Shared &s,std::string port,int baud,Profile initial,fs::path
                         count(2);
                         if(stop("切换串口前卸流")!=gripper::Status::ok)throw std::runtime_error("卸流失败，未切换串口");
                         const auto config=sdk->get_config();sdk.reset();port=args[1];
-                        sdk=std::make_unique<gripper::Gripper>(std::make_unique<DamiaoTransport>(port,baud,s,segment),config);
+                        sdk=std::make_unique<gripper::Gripper>(open_transport(port, baud, s, segment),config);
                         if(segment!="off")samples[segment]=stats.summary();
                         segment="off";stats={};has_stats_stamp=false;
                         trial={};api.clear();api["init"]="ok";s.event("已重新连接串口，本次零点清除，需重新回零");
@@ -817,10 +907,12 @@ void control_worker(Shared &s,std::string port,int baud,Profile initial,fs::path
     s.done=true;
 }
 
+/** @brief 管理调参终端的输入模式和退出恢复 */
 class Terminal {
-    termios old_{}; bool changed_ = false;
+    termios old_{}; ///< 进入逐字符模式前保存的终端属性
+    bool changed_ = false; ///< 析构时是否有终端属性需要恢复
 public:
-    bool interactive = ::isatty(STDIN_FILENO) && ::isatty(STDOUT_FILENO);
+    bool interactive = ::isatty(STDIN_FILENO) && ::isatty(STDOUT_FILENO); ///< 输入和输出均为交互终端
     /**
      * @brief 将交互终端切换为逐字符输入并关闭回显
      * @throws std::runtime_error 终端属性无法读取或设置
@@ -853,15 +945,18 @@ void help() {
         "加载只更新待用参数，不恢复零点；promote只保存已用参数到启动配置\n"
         "raw为转矩电流反馈原始值；UART默认921600，CAN速率须预先与电调匹配\n" << std::flush;
 }
+/** @brief 管理调参会话日志和启动配置的文件写入 */
 class SessionFiles {
-    fs::path dir_;
-    std::ofstream telemetry_, frames_, events_;
-    bool interactive_ = ::isatty(STDIN_FILENO) && ::isatty(STDOUT_FILENO);
-    Clock::time_point flushed_=Clock::now();
+    fs::path dir_; ///< 当前会话的输出目录
+    std::ofstream telemetry_; ///< 遥测 CSV 输出流
+    std::ofstream frames_; ///< CAN 帧 CSV 输出流
+    std::ofstream events_; ///< 事件 CSV 输出流
+    bool interactive_ = ::isatty(STDIN_FILENO) && ::isatty(STDOUT_FILENO); ///< 是否由菜单消费提示
+    Clock::time_point flushed_=Clock::now(); ///< 上一次刷新日志流的单调时刻
 public:
-    bool failed = false;
-    std::string persistent_error;
-    std::deque<std::string> notices;
+    bool failed = false; ///< 本次会话是否遇到写入失败
+    std::string persistent_error; ///< 界面保留显示的最近错误
+    std::deque<std::string> notices; ///< 界面展示的最近提示队列
     /**
      * @brief 保存供菜单显示的最近三条单行提示
      * @param[in] text 提示原文，其中的换行转为空格

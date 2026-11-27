@@ -1,3 +1,7 @@
+/** @file
+ * @brief Linux 夹爪控制器的公共类型和传输契约
+ */
+
 #pragma once
 
 #include <array>
@@ -8,13 +12,39 @@
 
 namespace gripper {
 
-enum class MotorModel { m2006_c610, m3508_c620 };
-enum class Status {
-    ok, invalid_argument, not_ready, busy, out_of_range,
-    home_timeout, feedback_timeout, port_error, cancelled
+/** @brief SDK 支持的电机与电调组合 */
+enum class MotorModel {
+    m2006_c610, ///< M2006 电机与 C610 电调
+    m3508_c620 ///< M3508 电机与 C620 电调
 };
-enum class Mode { idle, velocity, homing, position, fault };
-enum class HomePhase { none, waiting_feedback, seeking, confirming, backoff };
+/** @brief 夹爪控制接口的结果与故障码 */
+enum class Status {
+    ok, ///< 调用成功
+    invalid_argument, ///< 参数不满足接口约束
+    not_ready, ///< 当前配置、零位或反馈尚不足以接受请求
+    busy, ///< 当前模式不允许接受本次请求
+    out_of_range, ///< 目标超出位置范围
+    home_timeout, ///< 回零过程超时
+    feedback_timeout, ///< 反馈超时
+    port_error, ///< CAN 收发失败
+    cancelled ///< 异步回零已取消
+};
+/** @brief 夹爪当前执行的运动或故障模式 */
+enum class Mode {
+    idle, ///< 等待运动请求
+    velocity, ///< 运行速度环
+    homing, ///< 执行机械回零
+    position, ///< 跟踪位置目标
+    fault ///< 已进入故障状态
+};
+/** @brief 回零状态机当前所处的阶段 */
+enum class HomePhase {
+    none, ///< 当前未执行回零
+    waiting_feedback, ///< 等待可用的电调反馈
+    seeking, ///< 向闭合机械零点运动
+    confirming, ///< 确认低速和碰停电流条件
+    backoff ///< 从机械零点退开
+};
 
 /**
  * @brief 电机、控制器、工作位与回零参数
@@ -48,11 +78,16 @@ struct Config {
 /** @brief 传输层交付的标准 CAN 数据帧及宿主接收时刻 */
 struct CanFrame {
     std::uint16_t id = 0; ///< 标准 CAN ID
-    std::array<std::uint8_t, 8> data{ };
+    std::array<std::uint8_t, 8> data{ }; ///< CAN 数据区，前 size 个字节有效
     std::uint8_t size = 0; ///< 有效载荷字节数
     std::uint32_t received_ms = 0; ///< 与 CanTransport::now_ms 同源的宿主接收时间，单位 ms
 };
-enum class ReceiveResult { frame, empty, error };
+/** @brief 非阻塞接收操作的帧、空队列或错误结果 */
+enum class ReceiveResult {
+    frame, ///< 已交付一帧
+    empty, ///< 当前没有可取出的帧
+    error ///< 传输失败
+};
 
 /**
  * @brief SDK 拥有的 CAN 传输接口
@@ -100,12 +135,12 @@ struct Feedback {
 };
 /** @brief 按值返回的运行模式、异步进度、目标和错误状态 */
 struct StateInfo {
-    Mode mode = Mode::idle;
-    HomePhase home_phase = HomePhase::none;
-    bool homed = false;
-    bool feedback_valid = false;
-    bool at_target = false;
-    Status last_error = Status::ok;
+    Mode mode = Mode::idle; ///< 当前控制模式
+    HomePhase home_phase = HomePhase::none; ///< 当前回零阶段
+    bool homed = false; ///< 本次机械零位是否已建立
+    bool feedback_valid = false; ///< 最近反馈是否仍处于有效期
+    bool at_target = false; ///< 位置误差是否落入到位容差
+    Status last_error = Status::ok; ///< 最近记录的控制错误
     float target_position_rad = 0.0f; ///< 位置模式的开度目标，单位 rad
     float target_motor_velocity_rad_s = 0.0f; ///< 原生电机方向下的输出轴速度目标，单位 rad/s
 };
@@ -252,8 +287,9 @@ public:
     Status poll();
 
 private:
+    /** @brief 夹爪控制器的传输、状态机与工作数据 */
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> impl_; ///< 控制器独占的内部状态
 };
 
 } // namespace gripper

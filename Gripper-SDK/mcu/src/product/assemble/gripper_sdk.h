@@ -1,3 +1,7 @@
+/** @file
+ * @brief MCU 参考装配的类型和接口
+ */
+
 /*
  * 仅供理解驱动、夹爪服务的装配关系与默认参数参考
  * 请勿将本文件直接纳入项目构建或直接使用其装配入口
@@ -18,13 +22,14 @@ extern "C" {
 
 /** @brief 单个 DJI 夹爪的装配实例，初始化后地址须保持固定 */
 typedef struct {
-    DjiMotor motor;
+    DjiMotor motor; /**< 参考装配持有的电机驱动实例 */
     Gripper gripper;  /**< 业务接口使用 &sdk.gripper */
 } GripperSdk;
 
+/** @brief 参考装配使用的电机参数和夹爪运动参数 */
 typedef struct {
-    DjiMotorConfig motor;
-    GripperConfig motion;
+    DjiMotorConfig motor; /**< 传给 DJI 电机驱动的配置 */
+    GripperConfig motion; /**< 传给夹爪服务的运动配置 */
 } GripperSdkConfig;
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //

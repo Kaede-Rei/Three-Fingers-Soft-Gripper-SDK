@@ -1,3 +1,7 @@
+/** @file
+ * @brief Linux 夹爪控制器与 SocketCAN 传输
+ */
+
 #include <gripper/gripper.hpp>
 
 #include <algorithm>
@@ -18,9 +22,13 @@
 
 namespace gripper {
 namespace {
+/** @brief 一整圈的弧度数 */
 constexpr double tau = 6.2831853071795864769;
+/** @brief 32 位时钟回绕比较的半范围边界 */
 constexpr std::uint32_t half_time = 0x80000000u;
+/** @brief 控制与反馈有效期使用的单调时钟 */
 using Clock = std::chrono::steady_clock;
+/** @brief Linux 内核接收时间戳对应的系统时钟 */
 using WallClock = std::chrono::system_clock;
 
 /**
@@ -75,6 +83,7 @@ std::int16_t read_s16(const std::uint8_t* p) {
     return static_cast<std::int16_t>(value >= 32768 ? value - 65536 : value);
 }
 
+/** @brief 使用 Linux CAN 网络接口收发标准帧 */
 class SocketCan final : public CanTransport {
 public:
     /**
@@ -154,8 +163,9 @@ public:
             if(!timestamp_found) return ReceiveResult::error;
             const auto wall_now = WallClock::now();
             const auto steady_now = Clock::now();
-            const WallClock::time_point wall_stamp{ std::chrono::seconds{ timestamp.tv_sec } +
-                                                   std::chrono::nanoseconds{ timestamp.tv_nsec } };
+            const std::chrono::time_point<WallClock, std::chrono::nanoseconds> wall_stamp{
+                std::chrono::seconds{timestamp.tv_sec} + std::chrono::nanoseconds{timestamp.tv_nsec}
+            };
             const auto received = steady_now + std::chrono::duration_cast<Clock::duration>(wall_stamp - wall_now);
             value.id = static_cast<std::uint16_t>(frame.can_id);
             value.size = 8;
@@ -170,7 +180,7 @@ public:
      */
     std::uint32_t now_ms() const override { return clock_ms(); }
 private:
-    int fd_ = -1;
+    int fd_ = -1; ///< 已绑定 Linux CAN 接口的套接字
 };
 
 /**
@@ -226,27 +236,28 @@ const char* to_string(HomePhase value) noexcept {
     return "unknown";
 }
 
+/** @brief 保存传输、反馈、回零和闭环控制的运行状态 */
 struct Gripper::Impl {
-    std::unique_ptr<CanTransport> transport;
-    Config config;
-    StateInfo state;
-    Feedback feedback;
-    HomeDone home_done;
-    bool has_angle = false;
-    std::uint16_t last_angle = 0;
-    std::int64_t ticks = 0;
-    double zero_position = 0;
-    bool has_feedback = false;
-    bool has_tick = false;
-    std::uint32_t last_tick = 0;
-    std::uint32_t home_started = 0;
-    std::uint32_t seek_started = 0;
-    std::uint32_t confirm_started = 0;
-    bool stop_detected = false;
-    bool output_started = false;
-    double integral = 0;
-    double previous_error = 0;
-    bool pid_started = false;
+    std::unique_ptr<CanTransport> transport; ///< 控制器独占的 CAN 传输实例
+    Config config; ///< 当前生效的参数
+    StateInfo state; ///< 业务状态与目标
+    Feedback feedback; ///< 最近接受的电机反馈
+    HomeDone home_done; ///< 尚未交付结果的回零回调
+    bool has_angle = false; ///< 是否已收到初始编码器角度
+    std::uint16_t last_angle = 0; ///< 上一反馈的单圈编码器值
+    std::int64_t ticks = 0; ///< 自首帧起累计的编码器刻度
+    double zero_position = 0; ///< 机械零位在原生电机坐标中的位置，rad
+    bool has_feedback = false; ///< 是否曾接受有效反馈
+    bool has_tick = false; ///< 是否有上一次控制周期时刻
+    std::uint32_t last_tick = 0; ///< 上一次控制周期的单调时刻，ms
+    std::uint32_t home_started = 0; ///< 回零计时起点，ms
+    std::uint32_t seek_started = 0; ///< 开始寻找机械零点的时刻，ms
+    std::uint32_t confirm_started = 0; ///< 碰停条件连续确认的起点，ms
+    bool stop_detected = false; ///< 是否确认碰停并记录机械零点
+    bool output_started = false; ///< 析构时是否需要尝试卸流
+    double integral = 0; ///< 速度环积分输出，A
+    double previous_error = 0; ///< 上一次速度误差，rad/s
+    bool pid_started = false; ///< 是否已有可用的速度环历史样本
 
     /**
      * @brief 接管传输并保存经校验的初始配置

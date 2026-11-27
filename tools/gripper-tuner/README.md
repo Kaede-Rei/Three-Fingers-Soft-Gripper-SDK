@@ -2,32 +2,33 @@
 
 通过达妙 USB2CAN 在 Linux 上调试 M2006/C610 夹爪，按连接、速度与电流、回零、位置整定、工作位、SDK 验证、保存七步完成一次调参
 
-终端调用独立 Linux C++ SDK；MCU 将驱动与服务源码接入现有固件工程，`assemble/` 仅供参考，不要直接使用，完整 API 与接入示例见 [Gripper SDK](../Gripper-SDK/README.md)
+终端调用独立 Linux C++ SDK；MCU 将驱动与服务源码接入现有固件工程，`assemble/` 仅供参考，不要直接使用，完整 API 与接入示例见 [Gripper SDK](../../Gripper-SDK/README.md)
 
 ## 启动
 
-需要 Linux、CMake 3.16 及以上版本、C++17 编译器和系统 Threads/POSIX 接口；达妙 USB2CAN 串口实现随终端源码保存在本仓库的 `gripper-tuner/transport/` 中
+需要 Linux、CMake 3.16 及以上版本、C++17 编译器和系统 Threads/POSIX 接口；达妙 USB2CAN 串口由 Linux SDK 打开
 
 在仓库根目录运行
 
 ```bash
-./gripper-tuner/run.sh
+# 构建调参终端并进入交互选串口流程
+./tools/gripper-tuner/run.sh
 ```
 
 脚本构建 `gripper_tuner`，列出可见串口后由用户选择编号或输入设备路径；连接后接收反馈并显示流程页，启动配置先进入待用参数，应用参数与执行运动分别操作
 
 ```bash
 # 指定串口
-./gripper-tuner/run.sh --port /dev/ttyACM0
+./tools/gripper-tuner/run.sh --port /dev/ttyACM0
 
 # 只列串口，不打开设备
-./gripper-tuner/run.sh --list-ports
+./tools/gripper-tuner/run.sh --list-ports
 
 # 查看命令行帮助，不打开设备
-./gripper-tuner/run.sh --help
+./tools/gripper-tuner/run.sh --help
 
 # 从某次会话加载待用参数
-./gripper-tuner/run.sh --config gripper-tuner/sessions/会话/config.conf
+./tools/gripper-tuner/run.sh --config tools/gripper-tuner/sessions/会话/config.conf
 
 ```
 
@@ -39,7 +40,7 @@
 | `--startup-config FILE` | 第七步确认调参后写入的启动配置目标 |
 | `--session-dir DIR` / `--log-dir DIR` | 指定本次会话目录 |
 | `--list-ports` / `--help` | 只列串口 / 显示帮助，不打开设备 |
-| `GRIPPER_TUNER_BUILD_DIR` | 构建目录，默认 `gripper-tuner/build` |
+| `GRIPPER_TUNER_BUILD_DIR` | 构建目录，默认 `tools/gripper-tuner/build` |
 | `GRIPPER_BUILD_JOBS` | 并行编译数，默认 2 |
 
 `run.sh` 默认将 [`config/m2006-id1.conf`](config/m2006-id1.conf) 同时作为预载来源和确认后的启动配置目标；显式 `--config` 只替换待用参数来源，更新启动配置仍写入 `--startup-config` 指定的目标
@@ -49,11 +50,13 @@
 手动构建使用
 
 ```bash
-cmake -S gripper-tuner -B build/gripper-tuner
+# 配置调参终端及其 Linux SDK 依赖
+cmake -S tools/gripper-tuner -B build/gripper-tuner
+# 用两个并行任务编译调参终端
 cmake --build build/gripper-tuner --parallel 2
 ```
 
-终端编译自身的 [`transport/damiao_usb2can.cpp`](transport/damiao_usb2can.cpp)，通过 `CanTransport` 接入本仓库的 `gripper_linux_cpp`
+终端链接 Linux SDK 的 `gripper_damiao_usb2can`，用 `open_damiao_usb2can()` 建立串口连接
 
 适配器 CAN 侧速率需预先与电调匹配，终端的 `--baud` 设置 UART 速率，默认 921600
 
@@ -204,7 +207,7 @@ S 保留本次调参记录，D 更新以后启动时预载的参数；D 使用�
 
 页面分别显示当前加载来源和启动配置的真实写入目标；写入失败保留错误，写完临时文件并完成替换后才报告成功
 
-`run.sh` 将本次记录写入 `gripper-tuner/sessions/日期-时间-进程号/`，写入目标显示在页面；退出时也保存会话，写盘失败会明确显示错误
+`run.sh` 将本次记录写入 `tools/gripper-tuner/sessions/日期-时间-进程号/`，写入目标显示在页面；退出时也保存会话，写盘失败会明确显示错误
 
 | 文件 | 内容 |
 | --- | --- |
@@ -263,6 +266,6 @@ D 写入普通 SDK 键与当前已用 `tuning.*`，不写草稿或运行快照�
 
 传输使用经典 CAN 标准帧，ID 1 接收 `0x201`、发送 `0x200` 第一电流槽，其余三个槽为零；SDK 需要独占该组命令的发送权
 
-终端线程处理输入和文件写入，控制线程持续调用 Linux SDK；终端内部的 `gripper_tuner::DamiaoUsb2CanTransport` 负责串口、达妙帧与接收时间，SDK 负责回零、速度 PID 和位置控制
+终端线程处理输入和文件写入，控制线程持续调用 Linux SDK；终端记录 CAN 帧和会话，SDK 负责达妙串口、反馈接收时间、回零、速度 PID 和位置控制
 
 串口接收线程记录读入时间，`receive()` 非阻塞；打开或配置失败在连接阶段报错，运行中通信失败由 SDK 返回 `port_error`

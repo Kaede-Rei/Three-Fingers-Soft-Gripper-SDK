@@ -1,3 +1,7 @@
+/** @file
+ * @brief 速度电机的反馈类型和控制接口
+ */
+
 #ifndef _velocity_motor_h_
 #define _velocity_motor_h_
 
@@ -6,6 +10,7 @@
 
 // ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
 
+/** @brief 速度电机最新一帧反馈的输出轴位置、速度、电流及接收时间 */
 typedef struct {
     float position_rad;       /**< 减速箱输出轴多圈位置，rad */
     float velocity_rad_s;     /**< 减速箱输出轴速度，rad/s */
@@ -13,8 +18,9 @@ typedef struct {
     uint32_t received_ms;     /**< 与控制周期同源的单调时钟，ms */
 } VelocityMotorFeedback;
 
+/** @brief 夹爪服务使用的速度控制和卸流接口 */
 typedef struct {
-    void *context;
+    void *context; /**< 传给速度和停止回调的驱动上下文 */
 
     /**
      * @brief 按当前反馈运行一次速度环并提交控制输出

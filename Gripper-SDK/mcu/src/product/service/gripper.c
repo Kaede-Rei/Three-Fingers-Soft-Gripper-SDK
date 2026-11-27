@@ -1,3 +1,7 @@
+/** @file
+ * @brief 夹爪回零、位置与速度控制实现
+ */
+
 #include "gripper.h"
 
 #include <math.h>

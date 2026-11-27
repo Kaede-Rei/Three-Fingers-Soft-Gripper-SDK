@@ -1,3 +1,7 @@
+/** @file
+ * @brief DJI 电机驱动的公共类型、CAN 发送端口与操作接口
+ */
+
 #ifndef _dji_motor_h_
 #define _dji_motor_h_
 
@@ -11,13 +15,15 @@ extern "C" {
 
 // ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
 
+/** @brief 驱动支持的 DJI 电机与电调组合 */
 typedef enum {
-    DJI_MOTOR_M2006_C610,
-    DJI_MOTOR_M3508_C620,
+    DJI_MOTOR_M2006_C610, /**< M2006 电机与 C610 电调 */
+    DJI_MOTOR_M3508_C620, /**< M3508 电机与 C620 电调 */
 } DjiMotorModel;
 
+/** @brief 电机型号、物理 ID、限流和速度环参数 */
 typedef struct {
-    DjiMotorModel model;
+    DjiMotorModel model; /**< 决定减速比和电流换算关系的电机型号 */
     uint8_t can_id;           /**< 物理 ID，1–8 */
     float current_limit_a;    /**< 转矩电流限幅，A */
     float speed_kp;           /**< A / (rad/s) */
@@ -25,8 +31,9 @@ typedef struct {
     float speed_kd;           /**< A / (rad/s²) */
 } DjiMotorConfig;
 
+/** @brief 由目标固件实现的 DJI 电机 CAN 发送端口 */
 typedef struct {
-    void *context;
+    void *context; /**< 传给 CAN 发送回调的板级上下文 */
 
     /**
      * @brief 向底层提交一帧 8 字节经典 CAN 标准数据帧
@@ -40,17 +47,17 @@ typedef struct {
 
 /** @brief 调用方提供存储，运行状态由驱动维护 */
 typedef struct {
-    DjiMotorConfig config;
-    DjiMotorPortOps port;
-    float reduction;
-    float command_per_a;
-    bool has_angle;
-    uint16_t last_angle;
-    int64_t position_ticks;
-    float velocity_rad_s;
-    float integral_a;
-    float previous_error;
-    bool pid_started;
+    DjiMotorConfig config; /**< 初始化时保存的配置副本 */
+    DjiMotorPortOps port; /**< 板级发送端口副本 */
+    float reduction; /**< 转子至输出轴的减速比 */
+    float command_per_a; /**< 每安培对应的电流命令原始量 */
+    bool has_angle; /**< 是否已记录初始编码器角度 */
+    uint16_t last_angle; /**< 上一帧编码器角度原始值 */
+    int64_t position_ticks; /**< 从本次首帧起累计的编码器刻度 */
+    float velocity_rad_s; /**< 原始电机方向下的输出轴速度，rad/s */
+    float integral_a; /**< 速度环积分项，A */
+    float previous_error; /**< 上一控制周期的速度误差，rad/s */
+    bool pid_started; /**< 速度环是否已有用于计算微分的历史样本 */
 } DjiMotor;
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //
